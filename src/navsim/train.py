@@ -110,7 +110,15 @@ class Trainer:
             fused=True,
             foreach=False,
         )
-        lr_lambda = lambda step: warmup_constant_lambda(step, warmup_steps=config.warmup_steps)
+        lr_decay_milestones = sorted(getattr(config, "lr_decay_milestones", []))
+        lr_decay_gamma = getattr(config, "lr_decay_gamma", 1.0)
+
+        def lr_lambda(step):
+            scale = warmup_constant_lambda(step, warmup_steps=config.warmup_steps)
+            for milestone in lr_decay_milestones:
+                if step >= milestone:
+                    scale *= lr_decay_gamma
+            return scale
 
         self.lr_scheduler = torch.optim.lr_scheduler.LambdaLR(
             self.optimizer,

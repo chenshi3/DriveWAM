@@ -23,7 +23,9 @@ drivewam_navsim_cfg.weight_decay = 0.1
 drivewam_navsim_cfg.warmup_steps = 10
 drivewam_navsim_cfg.batch_size = 1
 drivewam_navsim_cfg.gradient_accumulation_steps = 1
-drivewam_navsim_cfg.num_steps = 50000
+drivewam_navsim_cfg.num_steps = 100000
+drivewam_navsim_cfg.lr_decay_milestones = [50000, 70000, 90000]
+drivewam_navsim_cfg.lr_decay_gamma = 0.5
 
 drivewam_navsim_cfg.height = 256
 drivewam_navsim_cfg.width = 448
