@@ -90,6 +90,7 @@ DriveWAM's action prediction error improves consistently as training data scales
 </div>
 
 ## News
+- [Jul 17, 2026] We identified a bug that degrades model performance when the batch size > 1. Please train with batch size = 1 for now. A fix is expected this weekend, enabling DriveWAM training with fewer compute resources. ❤️
 - [Jun 7, 2026] We open-source all code and model weights.
 - [May 27, 2026] We release the paper and project page.
 
