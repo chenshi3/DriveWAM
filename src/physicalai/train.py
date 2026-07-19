@@ -304,12 +304,20 @@ class Trainer:
         B, C, F_, H, W = latent.shape
         clean_latent = latent
 
-        timestep_ids = sample_timestep_id(batch_size=F_, num_train_timesteps=train_scheduler.num_train_timesteps)
+        # Sample timesteps independently per sample (B, F_) instead of one (F_,)
+        timestep_ids = sample_timestep_id(batch_size=B * F_, num_train_timesteps=train_scheduler.num_train_timesteps)
+        timestep_ids = timestep_ids.view(B, F_)
         noise = torch.zeros_like(latent).normal_()
-        timesteps = train_scheduler.timesteps[timestep_ids].to(device=self.device)
-        noisy_latents = train_scheduler.add_noise(latent, noise, timesteps, t_dim=2)
-        targets = train_scheduler.training_target(latent, noise, timesteps)
-        timesteps = timesteps[None].repeat(B, 1)
+
+        noisy_latents_list, targets_list, timesteps_list = [], [], []
+        for b in range(B):
+            timesteps_b = train_scheduler.timesteps[timestep_ids[b]].to(device=self.device)
+            noisy_latents_list.append(train_scheduler.add_noise(latent[b:b+1], noise[b:b+1], timesteps_b, t_dim=2))
+            targets_list.append(train_scheduler.training_target(latent[b:b+1], noise[b:b+1], timesteps_b))
+            timesteps_list.append(timesteps_b)
+        noisy_latents = torch.cat(noisy_latents_list, dim=0)
+        targets = torch.cat(targets_list, dim=0)
+        timesteps = torch.stack(timesteps_list, dim=0)
 
         patch_f, patch_h, patch_w = self.patch_size
         if action_mode:
@@ -326,19 +334,26 @@ class Trainer:
         ).to(self.device)
         latent_grid_id = latent_grid_id[None].repeat(B, 1, 1)
 
-        if torch.rand(1).item() < noisy_cond_prob:
-            cond_timestep_ids = sample_timestep_id(
-                batch_size=F_,
-                min_timestep_bd=0.5,
-                max_timestep_bd=1.0,
-                num_train_timesteps=train_scheduler.num_train_timesteps,
-            )
-            cond_noise = torch.zeros_like(latent).normal_()
-            cond_timesteps = train_scheduler.timesteps[cond_timestep_ids].to(device=self.device)
-            latent = train_scheduler.add_noise(latent, cond_noise, cond_timesteps, t_dim=2)
-            cond_timesteps = cond_timesteps[None].repeat(B, 1)
-        else:
-            cond_timesteps = torch.zeros_like(timesteps)
+        # Decide noisy-cond per sample instead of one batch-wide coin flip.
+        cond_timesteps = torch.zeros_like(timesteps)
+        if noisy_cond_prob > 0:
+            cond_sample_mask = torch.rand(B) < noisy_cond_prob  # (B,) independent per sample
+            latent_list = []
+            for b in range(B):
+                if bool(cond_sample_mask[b]):
+                    cond_timestep_ids = sample_timestep_id(
+                        batch_size=F_,
+                        min_timestep_bd=0.5,
+                        max_timestep_bd=1.0,
+                        num_train_timesteps=train_scheduler.num_train_timesteps,
+                    )
+                    cond_timesteps_b = train_scheduler.timesteps[cond_timestep_ids].to(device=self.device)
+                    cond_noise_b = torch.zeros_like(latent[b:b+1]).normal_()
+                    latent_list.append(train_scheduler.add_noise(latent[b:b+1], cond_noise_b, cond_timesteps_b, t_dim=2))
+                    cond_timesteps[b] = cond_timesteps_b
+                else:
+                    latent_list.append(latent[b:b+1])  # unselected: keep clean latent
+            latent = torch.cat(latent_list, dim=0)
 
         if noise_mask is not None:
             noise_frame_mask = self._dense_mask_to_frame_mask(noise_mask)

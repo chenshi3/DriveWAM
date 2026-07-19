@@ -71,6 +71,7 @@ class WanTransformerBlock(nn.Module):
         cache_name="pos",
         batch_size=None,
         tokens_per_batch=None,
+        component_lens=None,
     ):
         temb_scale_shift_table = self.scale_shift_table[None] + temb.float()
         shift_msa, scale_msa, gate_msa, c_shift_msa, c_scale_msa, c_gate_msa = rearrange(
@@ -120,12 +121,25 @@ class WanTransformerBlock(nn.Module):
                 raise ValueError("batch_size and tokens_per_batch are required for flattened ego cross-attention")
 
             active_token_count = batch_size * tokens_per_batch
-            ego_query = rearrange(
+
+            # Packed sequence is component-major: [compA: s0..s_{B-1}][compB: ...]...
+            # A plain "1 (b s) c -> b s c" assumes sample-major, so when B>1 one sample's ego gets applied to another sample's tokens (train/inference mismatch).
+            # Fix: split per component -> (B, comp_len, C) -> concat into true (B, tokens_per_batch, C) for attention -> scatter back to component-major order.
+            if component_lens is None:
+                raise ValueError("component_lens is required for flattened ego cross-attention")
+            comp_lens = list(component_lens)
+            comp_blocks = torch.split(
                 norm_hidden_states[:, :active_token_count],
-                "1 (b s) c -> b s c",
-                b=batch_size,
-                s=tokens_per_batch,
+                [cl * batch_size for cl in comp_lens],
+                dim=1,
             )
+            ego_query = torch.cat(
+                [
+                    rearrange(cb, "1 (b s) c -> b s c", b=batch_size, s=cl)
+                    for cb, cl in zip(comp_blocks, comp_lens)
+                ],
+                dim=1,
+            )  # (B, tokens_per_batch, C): row b holds all tokens of sample b
             ego_attn_output = self.attn3(
                 ego_query,
                 ego_hidden_states,
@@ -134,7 +148,11 @@ class WanTransformerBlock(nn.Module):
                 update_cache=0,
                 cache_name=cache_name,
             )
-            ego_attn_output = rearrange(ego_attn_output, "b s c -> 1 (b s) c")
+            ego_out_blocks = torch.split(ego_attn_output, comp_lens, dim=1)
+            ego_attn_output = torch.cat(
+                [rearrange(ob, "b s c -> 1 (b s) c") for ob in ego_out_blocks],
+                dim=1,
+            )  # scatter back to component-major order
 
             if hidden_states.shape[1] > active_token_count:
                 pad_tokens = hidden_states.shape[1] - active_token_count
@@ -426,12 +444,14 @@ class WanTransformer3DNavSimModel(ModelMixin, ConfigMixin):
         condition_latent_hidden_states = self._input_embed(latent_dict["latent"], input_type="latent")
         condition_action_hidden_states = self._input_embed(action_dict["latent"], input_type="action")
 
-        tokens_per_batch = (
-            latent_hidden_states.shape[1]
-            + condition_latent_hidden_states.shape[1]
-            + action_hidden_states.shape[1]
-            + condition_action_hidden_states.shape[1]
-        )
+        # [noisy_latent, condition_latent, noisy_action, condition_action]
+        component_lens = [
+            latent_hidden_states.shape[1],
+            condition_latent_hidden_states.shape[1],
+            action_hidden_states.shape[1],
+            condition_action_hidden_states.shape[1],
+        ]
+        tokens_per_batch = sum(component_lens)
 
         latent_hidden_states = latent_hidden_states.flatten(0, 1)[None]
         action_hidden_states = action_hidden_states.flatten(0, 1)[None]
@@ -508,6 +528,7 @@ class WanTransformer3DNavSimModel(ModelMixin, ConfigMixin):
                 update_cache=False,
                 batch_size=batch_size,
                 tokens_per_batch=tokens_per_batch,
+                component_lens=component_lens,
             )
 
         temb_scale_shift_table = self.scale_shift_table[None] + temb[:, :, None, ...]
