@@ -90,6 +90,7 @@ DriveWAM's action prediction error improves consistently as training data scales
 </div>
 
 ## News
+- [Dec 9, 2026] We presented the DriveWAM poster at NeurIPS 2026 in Sydney and re-reviewed the codebase. 🎉
 - [Sep 25, 2026] DriveWAM is accepted at NeurIPS 2026.
 - [Jul 19, 2026] We have fixed the batch-size bug. With 8 NVIDIA H20 GPUs and batch size = 6, DriveWAM reaches 89.9 PDMS after 100k training steps, enabling training with fewer compute resources. ❤️
 - [Jun 7, 2026] We open-source all code and model weights.
@@ -259,6 +260,32 @@ python -m src.physicalai.eval \
     --checkpoint-path /path/to/checkpoint \
     --config-name physicalai_cfg
 ```
+
+#### PhysicalAI with SelectiveKV
+
+`src/physicalai/eval_selective_kv.py` runs the same rollout evaluation, but replaces the default LRU KV-cache eviction with **SelectiveKV**. When the KV pool (`attn_window` in the config) is full, every evictable cached token is scored as
+
+```
+Score(j) = λ · Relevance(j) − (1 − λ) · Redundancy(j)
+```
+
+where *Relevance* is the (max-pooled) attention the current query pays to token *j*, and *Redundancy* is the mean key similarity between token *j* and the other cached tokens. The lowest-scoring tokens are evicted instead of the oldest ones; first-frame anchor tokens are never evicted. It loads the same checkpoints as `eval.py`, so no retraining is needed.
+
+```bash
+python -m src.physicalai.eval_selective_kv \
+    --checkpoint /path/to/checkpoint \
+    --config-name physicalai_cfg \
+    --clip-ids-csv src/physicalai/eval_data/test_sample_1k.csv \
+    --clip-prompts-path src/physicalai/eval_data/prompts_test_sample_1k.json \
+    --selective-kv-lambda 0.07 \
+    --selective-kv-kernel-size 7
+```
+
+`--selective-kv-lambda` trades off relevance against redundancy (lower → stronger preference for diverse tokens), and `--selective-kv-kernel-size` sets the max-pool window used to smooth relevance scores.
+
+## Tips for Future Exploration
+
+**Mixed frame-rate / resolution training.** A data-augmentation strategy we think is worth trying: convert the original training videos into a mixture of **high-frame-rate, low-resolution** clips and **low-frame-rate, high-resolution** clips, and train DriveWAM on this mixed data. No change to the model architecture is required; only the data pipeline changes. High-frame-rate clips expose the model to finer-grained motion, while low-frame-rate clips keep spatial detail (distant agents, lane markings, traffic lights), at a comparable token budget per clip.
 
 ## Citation
 
