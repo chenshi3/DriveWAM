@@ -1,9 +1,9 @@
 <div align="center">
 <h1>DriveWAM: Video Generative Priors Enable Scalable World-Action Modeling for Autonomous Driving</h1>
-<a href="https://arxiv.org/abs/2605.28544"><img src="https://img.shields.io/badge/Paper-b31b1b" alt="Paper"></a>
-<a href="https://chenshi3.github.io/drivewam.github.io/"><img src="https://img.shields.io/badge/Project_Page-green" alt="Project Page"></a>
+<a href="https://arxiv.org/abs/2605.28544"><img src="https://img.shields.io/badge/Paper-b31b1b" alt="Paper" height="28"></a>
+<a href="https://chenshi3.github.io/drivewam.github.io/"><img src="https://img.shields.io/badge/Project_Page-green" alt="Project Page" height="28"></a>
 <p align="center">
-  NeurIPS 2026 · <em>Preliminary accepted</em>
+  <b>NeurIPS 2026</b>
 </p>
 
 Chen Shi\*, Jinrui Xu\*, Shaoshuai Shi, Kehua Sheng, Bo Zhang, Li Jiang†
@@ -90,7 +90,7 @@ DriveWAM's action prediction error improves consistently as training data scales
 </div>
 
 ## News
-- [Dec 9, 2026] We presented the DriveWAM poster at NeurIPS 2026 in Sydney and re-reviewed the codebase. 🎉
+- [Dec 9, 2026] We presented our poster at NeurIPS 2026 in Sydney and re-reviewed the code. 🎉
 - [Sep 25, 2026] DriveWAM is accepted at NeurIPS 2026.
 - [Jul 19, 2026] We have fixed the batch-size bug. With 8 NVIDIA H20 GPUs and batch size = 6, DriveWAM reaches 89.9 PDMS after 100k training steps, enabling training with fewer compute resources. ❤️
 - [Jun 7, 2026] We open-source all code and model weights.
